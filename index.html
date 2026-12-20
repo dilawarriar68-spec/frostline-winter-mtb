@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Frostline — 5-Stage Winter MTB Challenge</title>
+    <meta
+      name="description"
+      content="5-stage alpine mountain bike challenge game with Temple Run-style phone tilt steering, visible handlebar rotation, tap-to-pedal crank physics, Hill Climb dual pedals, dynamic weather, synth audio, upgrades, and cozy fireplace hot cocoa lodge."
+    />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23122238'/%3E%3Cpath d='M16 5l4 10 4-3 5 14H3L9 14l4 3z' fill='%23d8ebf9'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Atmospheric & Feedback Overlays -->
+    <div id="lens-flare" aria-hidden="true"></div>
+    <div id="frost-vignette" aria-hidden="true"></div>
+    <div id="brake-vignette" aria-hidden="true"></div>
+    <div id="speed-lines" aria-hidden="true"></div>
+
+    <!-- Title & 5-Stage Challenge Selector -->
+    <div id="title-overlay" class="overlay active">
+      <div class="stage-select-card">
+        <div class="select-head">
+          <div>
+            <div class="eyebrow">5-STAGE ALPINE MTB CHALLENGE</div>
+            <h1>FROSTLINE</h1>
+          </div>
+          <div class="select-meta">
+            <div class="coin-pill large" id="title-coins">0 ✦</div>
+            <button id="btn-enable-tilt" class="btn btn-ghost small">📱 Enable Tilt</button>
+            <button id="btn-open-lodge-title" class="btn btn-warm small">☕ Lodge &amp; Cocoa</button>
+          </div>
+        </div>
+
+        <div id="stage-grid" class="stage-grid"></div>
+
+        <div class="controls-legend">
+          <span><strong>Tilt Phone</strong> / <kbd>A</kbd><kbd>D</kbd> Wide-Trail Steer</span>
+          <span><strong>Tap PEDAL</strong> / Tap <kbd>W</kbd> Crank Speed</span>
+          <span><strong>Hold BRAKE</strong> / <kbd>S</kbd> Stop, Skid &amp; Back</span>
+          <span><kbd>Space</kbd> Hop</span>
+          <span><kbd>E</kbd> Boost</span>
+          <span><kbd>C</kbd> Cam</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Active Stage Challenge HUD -->
+    <div id="race-hud" class="hud hidden">
+      <!-- Top Left: Stage Name, Hearts/Shields & Challenge Objective -->
+      <div class="stage-hud-left">
+        <div class="stage-badge-row">
+          <span id="hud-stage-code" class="stage-code">STAGE 1</span>
+          <span id="hud-lives" class="lives-row">♥♥♥</span>
+        </div>
+        <div id="hud-stage-name" class="hud-stage-name">Pinecrest Ridge</div>
+        <div class="goal-pill">
+          <span id="hud-goal-label">GATES</span>
+          <strong id="hud-goal-val">0 / 10</strong>
+        </div>
+      </div>
+
+      <!-- Top Center: Stage Countdown Timer + Boost + Live Phone Tilt Readout -->
+      <div class="hud-top-center">
+        <div class="timer-pill" id="timer-pill">
+          <span class="timer-dot"></span>
+          <span id="hud-timer">52.0s</span>
+        </div>
+        <div class="boost-wrap">
+          <span class="boost-bolt">⚡</span>
+          <div class="boost-track">
+            <div id="boost-fill" class="boost-fill"></div>
+            <span id="boost-max-label" class="boost-max-label hidden">MAX</span>
+          </div>
+        </div>
+        <div class="tilt-row">
+          <span id="tilt-deg-readout" class="tilt-deg">0°</span>
+          <div class="tilt-gauge">
+            <div id="tilt-indicator" class="tilt-indicator"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top Right: Distance %, Coins & Quick Actions -->
+      <div class="hud-top-right">
+        <div class="progress-block">
+          <span id="hud-progress-pct" class="progress-pct">0%</span>
+          <div class="progress-track">
+            <div id="hud-progress-fill" class="progress-fill"></div>
+          </div>
+        </div>
+        <div class="coin-pill" id="hud-coins-race">0 ✦</div>
+        <div class="quick-actions-corner">
+          <button id="btn-calibrate" class="icon-btn" title="Re-center phone tilt angle">◎ Tilt</button>
+          <button id="btn-cam-toggle" class="icon-btn" title="Switch 1st / 3rd Cam (C)">1st Cam</button>
+          <button id="btn-audio-toggle" class="icon-btn" title="Toggle Sound">🔊</button>
+          <button id="btn-goto-stages" class="icon-btn" title="Stage Select">≡ Stages</button>
+          <button id="btn-goto-lodge" class="icon-btn warm" title="Cozy Fireplace Lodge">☕ Lodge</button>
+        </div>
+      </div>
+
+      <!-- Combo Banner -->
+      <div id="combo-toast" class="combo-toast hidden">
+        <div id="combo-mult" class="combo-mult">x1</div>
+        <div class="combo-detail">
+          <span id="combo-label" class="combo-label">FLOW</span>
+          <div class="combo-timer-bar"><div id="combo-timer-fill"></div></div>
+        </div>
+      </div>
+
+      <!-- Start / Status Cues -->
+      <div id="tap-hint" class="tap-hint">TAP PEDAL REPEATEDLY TO GO →</div>
+      <div id="crash-banner" class="crash-banner hidden">CRASH!</div>
+
+      <!-- Compact Telemetry Strip -->
+      <div class="hud-telemetry-center">
+        <div class="telemetry-strip">
+          <div class="stat-box">
+            <span id="hud-speed" class="stat-val">0</span>
+            <span class="stat-unit">KM/H</span>
+          </div>
+          <div class="divider"></div>
+          <div class="gear-box">
+            <span class="mini-label">GEAR</span>
+            <strong id="hud-gear">1</strong>
+          </div>
+          <div class="gear-box">
+            <span class="mini-label">RPM</span>
+            <strong id="hud-rpm">0</strong>
+          </div>
+          <div class="divider"></div>
+          <div class="surface-box">
+            <span id="hud-surface-dot" class="surface-dot"></span>
+            <span id="hud-surface-label">Packed Snow</span>
+          </div>
+          <div class="divider"></div>
+          <div class="warmth-box">
+            <span class="warmth-label">Stamina</span>
+            <div class="warmth-track"><div id="hud-stamina-fill" class="stamina-fill"></div></div>
+          </div>
+          <div class="warmth-box">
+            <span class="warmth-label">Warmth</span>
+            <div class="warmth-track"><div id="hud-warmth-fill" class="warmth-fill"></div></div>
+          </div>
+          <div id="hud-buff-chip" class="buff-chip hidden"></div>
+        </div>
+      </div>
+
+      <!-- Hill Climb Dual Pedals (No Left/Right Buttons — Tilt Phone or A/D!) -->
+      <div class="dual-pedals">
+        <button id="pedal-brake" class="pedal-btn brake" aria-label="Hold to Brake or Reverse">
+          <span class="pedal-grip"></span>
+          <span class="pedal-title">BRAKE</span>
+          <span class="pedal-sub">HOLD · BACK</span>
+        </button>
+
+        <div class="mid-mini-actions">
+          <button id="btn-hop-mini" class="mini-round-btn" title="Hop (Space)">HOP</button>
+          <button id="btn-boost-mini" class="mini-round-btn boost" title="Boost (E)">⚡</button>
+        </div>
+
+        <button id="pedal-gas" class="pedal-btn gas" aria-label="Tap repeatedly to pedal">
+          <span class="pedal-grip"></span>
+          <span id="pedal-side-badge" class="pedal-side-badge">L</span>
+          <span class="pedal-title">PEDAL</span>
+          <span class="pedal-sub">TAP · SPEED</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Stage Clear / Fail Summary Overlay -->
+    <div id="finish-overlay" class="overlay">
+      <div class="summary-card">
+        <div id="finish-eyebrow" class="eyebrow">STAGE CLEAR</div>
+        <h2 id="finish-rank-title">Pinecrest Ridge</h2>
+        <div id="finish-stars" class="stars-display">★★★</div>
+        <p id="finish-reason" class="finish-reason"></p>
+        <div class="summary-grid">
+          <div class="sum-item"><span>Time</span><strong id="sum-time">00.0s</strong></div>
+          <div class="sum-item"><span>Objective</span><strong id="sum-goal">—</strong></div>
+          <div class="sum-item"><span>Best Combo</span><strong id="sum-combo">x1</strong></div>
+          <div class="sum-item"><span>Reward</span><strong id="sum-coins" class="gold">+0 ✦</strong></div>
+        </div>
+        <div class="title-actions">
+          <button id="btn-finish-stages" class="btn btn-ghost">Stages</button>
+          <button id="btn-finish-lodge" class="btn btn-warm">☕ Cocoa &amp; Upgrades</button>
+          <button id="btn-finish-retry" class="btn btn-primary">Retry</button>
+          <button id="btn-finish-next" class="btn btn-primary hidden">Next Stage →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Cozy Fireplace Lodge: Hot Cocoa Brewing, Upgrades & Tilt Calibration -->
+    <div id="lodge-overlay" class="overlay lodge-ui">
+      <div class="lodge-header">
+        <div class="lodge-title-group">
+          <span class="eyebrow">TIMBERLINE REFUGE</span>
+          <h2>Cozy Hearth &amp; Cocoa Station</h2>
+        </div>
+        <div class="lodge-top-meta">
+          <div class="coin-pill large" id="lodge-coins">0 ✦</div>
+          <div class="warmth-pill">
+            <span>🔥 Warmth</span>
+            <div class="warmth-track"><div id="lodge-warmth-fill" class="warmth-fill"></div></div>
+            <strong id="lodge-warmth-num">100%</strong>
+          </div>
+          <button id="btn-lodge-stages" class="btn btn-ghost small">Stages</button>
+          <button id="btn-lodge-ride" class="btn btn-primary small">Ride Stage</button>
+        </div>
+      </div>
+
+      <div class="lodge-body">
+        <div class="lodge-tabs">
+          <button id="tab-cocoa" class="tab-btn active">☕ Hot Cocoa Station</button>
+          <button id="tab-upgrades" class="tab-btn">🔧 Bike Upgrades</button>
+          <button id="tab-audio" class="tab-btn">🎚 Tilt &amp; Audio</button>
+        </div>
+
+        <div id="panel-cocoa" class="lodge-panel">
+          <div class="cocoa-grid">
+            <div class="cocoa-recipes">
+              <div class="section-label">1. Select Roast &amp; Stage Buff</div>
+              <div id="recipe-list" class="recipe-list"></div>
+            </div>
+            <div class="cocoa-steps">
+              <div class="section-label">2. Craft Your Mug</div>
+              <div class="brew-meter-wrap">
+                <div class="brew-meter-head">
+                  <span id="brew-status-text">Ready to heat milk</span>
+                  <strong id="brew-temp-text">48°F</strong>
+                </div>
+                <div class="brew-track"><div id="brew-fill" class="brew-fill"></div></div>
+              </div>
+              <div class="brew-buttons">
+                <button id="btn-cocoa-heat" class="btn btn-warm">1. Heat Milk</button>
+                <button id="btn-cocoa-whisk" class="btn btn-ghost" disabled>2. Whisk Cocoa</button>
+                <button id="btn-cocoa-marsh" class="btn btn-ghost" disabled>3a. Marshmallows</button>
+                <button id="btn-cocoa-whip" class="btn btn-ghost" disabled>3b. Whipped Cream</button>
+              </div>
+              <button id="btn-cocoa-sip" class="btn btn-primary full" disabled>Sip &amp; Warm Up by Fireplace</button>
+              <div id="cocoa-feedback" class="cocoa-feedback"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="panel-upgrades" class="lodge-panel hidden">
+          <div id="upgrades-grid" class="upgrades-grid"></div>
+        </div>
+
+        <div id="panel-audio" class="lodge-panel hidden">
+          <div class="settings-grid">
+            <label class="slider-row">
+              <span>Phone Tilt Sensitivity (1.0 = Exact 1:1)</span>
+              <input id="slider-tilt-sens" type="range" min="0.6" max="1.8" step="0.05" value="1.0" />
+            </label>
+            <label class="toggle-row">
+              <input id="chk-invert-tilt" type="checkbox" />
+              <span>Invert left/right phone rotation steering</span>
+            </label>
+            <label class="slider-row">
+              <span>Relaxing Winter Music</span>
+              <input id="slider-music" type="range" min="0" max="1" step="0.02" value="0.45" />
+            </label>
+            <label class="slider-row">
+              <span>Bike &amp; Fireplace Synth SFX</span>
+              <input id="slider-sfx" type="range" min="0" max="1" step="0.02" value="0.82" />
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
