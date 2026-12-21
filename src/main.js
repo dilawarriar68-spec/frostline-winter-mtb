@@ -346,28 +346,25 @@ const el = {
   frostVignette: document.getElementById('frost-vignette'),
   brakeVignette: document.getElementById('brake-vignette'),
   speedLines: document.getElementById('speed-lines'),
-  hudStageCode: document.getElementById('hud-stage-code'),
-  hudStageName: document.getElementById('hud-stage-name'),
   hudLives: document.getElementById('hud-lives'),
   hudGoalLabel: document.getElementById('hud-goal-label'),
   hudGoalVal: document.getElementById('hud-goal-val'),
   hudTimer: document.getElementById('hud-timer'),
   timerPill: document.getElementById('timer-pill'),
-  boostFill: document.getElementById('boost-fill'),
-  boostMaxLabel: document.getElementById('boost-max-label'),
-  tiltDegReadout: document.getElementById('tilt-deg-readout'),
-  tiltIndicator: document.getElementById('tilt-indicator'),
+  boostRing: document.getElementById('boost-ring'),
+  tiltStatus: document.getElementById('tilt-status'),
   hudProgressPct: document.getElementById('hud-progress-pct'),
   hudProgressFill: document.getElementById('hud-progress-fill'),
-  hudCoinsRace: document.getElementById('hud-coins-race'),
+  hudProgressDot: document.getElementById('hud-progress-dot'),
+  dialRing: document.getElementById('dial-ring'),
   hudSpeed: document.getElementById('hud-speed'),
-  hudGear: document.getElementById('hud-gear'),
-  hudRpm: document.getElementById('hud-rpm'),
+  surfaceChip: document.getElementById('surface-chip'),
   hudSurfaceDot: document.getElementById('hud-surface-dot'),
   hudSurfaceLabel: document.getElementById('hud-surface-label'),
   hudStaminaFill: document.getElementById('hud-stamina-fill'),
   hudWarmthFill: document.getElementById('hud-warmth-fill'),
   hudBuffChip: document.getElementById('hud-buff-chip'),
+  hudBuffText: document.getElementById('hud-buff-text'),
   comboToast: document.getElementById('combo-toast'),
   comboMult: document.getElementById('combo-mult'),
   comboLabel: document.getElementById('combo-label'),
@@ -375,14 +372,26 @@ const el = {
   tapHint: document.getElementById('tap-hint'),
   crashBanner: document.getElementById('crash-banner'),
   pedalBrake: document.getElementById('pedal-brake'),
-  pedalGas: document.getElementById('pedal-gas'),
-  pedalSideBadge: document.getElementById('pedal-side-badge'),
+  pedalLeft: document.getElementById('pedal-left'),
+  pedalRight: document.getElementById('pedal-right'),
   btnHopMini: document.getElementById('btn-hop-mini'),
   btnBoostMini: document.getElementById('btn-boost-mini'),
   btnEnableTilt: document.getElementById('btn-enable-tilt'),
-  btnCalibrate: document.getElementById('btn-calibrate'),
-  btnCamToggle: document.getElementById('btn-cam-toggle'),
-  btnAudioToggle: document.getElementById('btn-audio-toggle'),
+  btnCalibrate: document.getElementById('btn-pause-recenter'),
+  btnPause: document.getElementById('btn-pause'),
+  pauseOverlay: document.getElementById('pause-overlay'),
+  pauseMain: document.getElementById('pause-main'),
+  pauseSettings: document.getElementById('pause-settings'),
+  pauseStage: document.getElementById('pause-stage'),
+  countdown: document.getElementById('countdown'),
+  segCamFirst: document.getElementById('seg-cam-first'),
+  segCamThird: document.getElementById('seg-cam-third'),
+  tglSound: document.getElementById('tgl-sound'),
+  tglVibe: document.getElementById('tgl-vibe'),
+  tglInvert: document.getElementById('tgl-invert'),
+  sliderTiltPause: document.getElementById('slider-tilt-pause'),
+  staminaCol: document.getElementById('hud-stamina-fill').closest('.gauge-col'),
+  warmthCol: document.getElementById('hud-warmth-fill').closest('.gauge-col'),
   finishEyebrow: document.getElementById('finish-eyebrow'),
   finishRankTitle: document.getElementById('finish-rank-title'),
   finishStars: document.getElementById('finish-stars'),
@@ -414,41 +423,56 @@ const el = {
 
 // --- Input: Hands ONLY tap PEDAL, BRAKE, HOP, BOOST — NO canvas/handle touch steering! ---
 const keys = {};
+let paused = false;
+let countdownTimers = [];
 let brakeHeld = false;
 let hopHeld = false;
 let boostHeld = false;
 
-function firePedalTap() {
+// Vibration respects the player's setting and never throws.
+function buzz(pattern) {
+  if (!state.vibration) return;
+  try { if (navigator.vibrate) navigator.vibrate(pattern); } catch { /* ignore */ }
+}
+
+// side: -1 = left pad, +1 = right pad, 0 = keyboard (auto-alternates)
+function firePedalTap(side = 0, padEl = null) {
   if (!motionAttached) enablePhoneTilt();
   else audio.unlock();
-  if (mode !== 'playing') return;
+  if (mode !== 'playing' || paused) return;
   const stats = getBikeStats(state);
-  const ok = physics.triggerPedalStroke(stats);
-  if (ok) {
-    el.pedalSideBadge.textContent = physics.pedalSide > 0 ? 'R' : 'L';
-    el.pedalGas.classList.add('pressed');
-    if (navigator.vibrate) navigator.vibrate(14);
-    setTimeout(() => el.pedalGas.classList.remove('pressed'), 80);
+  const res = physics.triggerPedalStroke(stats, side);
+  if (res) {
+    buzz(res.weak ? 6 : 10);
+    if (padEl) {
+      padEl.classList.add('pressed');
+      setTimeout(() => padEl.classList.remove('pressed'), 80);
+      if (res.weak) {
+        padEl.classList.add('wrong');
+        setTimeout(() => padEl.classList.remove('wrong'), 160);
+      }
+    }
   }
 }
 
 window.addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (!e.repeat && (e.code === 'KeyW' || e.code === 'ArrowUp')) firePedalTap();
+  if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyP')) { if (paused) resumeGame(); else pauseGame(); }
   keys[e.code] = true;
-  if (e.code === 'KeyC' && mode === 'playing') toggleCamera();
+  if (e.code === 'KeyC' && mode === 'playing' && !paused) toggleCamera();
   if (e.code === 'KeyM') toggleMute();
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
-el.pedalGas.addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  firePedalTap();
-});
+// Each pad is its own thumb: L pad = left foot, R pad = right foot. Multi-touch safe (pointer events per button).
+el.pedalLeft.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); firePedalTap(-1, el.pedalLeft); });
+el.pedalRight.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); firePedalTap(1, el.pedalRight); });
+for (const pad of [el.pedalLeft, el.pedalRight]) pad.addEventListener('contextmenu', (e) => e.preventDefault());
 
 const bindHold = (btn, onSet) => {
-  const down = (e) => { e.preventDefault(); e.stopPropagation(); audio.unlock(); onSet(true); btn.classList.add('pressed'); };
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  const down = (e) => { e.preventDefault(); e.stopPropagation(); audio.unlock(); if (paused) return; onSet(true); btn.classList.add('pressed'); };
   const up = () => { onSet(false); btn.classList.remove('pressed'); };
   btn.addEventListener('pointerdown', down);
   btn.addEventListener('pointerup', up);
@@ -458,6 +482,14 @@ const bindHold = (btn, onSet) => {
 bindHold(el.pedalBrake, (v) => (brakeHeld = v));
 bindHold(el.btnHopMini, (v) => (hopHeld = v));
 bindHold(el.btnBoostMini, (v) => (boostHeld = v));
+
+let tiltStatusText = null;
+function setTiltStatus(text) {
+  if (text === tiltStatusText) return;
+  tiltStatusText = text;
+  el.tiltStatus.textContent = text;
+  el.tiltStatus.classList.toggle('hidden', !text);
+}
 
 function readInput(dt) {
   let steerNorm = 0;
@@ -473,16 +505,15 @@ function readInput(dt) {
     const mapped = mapTiltToSteering(deltaDeg);
     steerNorm = mapped.steerNorm;
     handlebarRad = mapped.handlebarRad;
-    const disp = mapped.effectiveDeg.toFixed(1);
-    el.tiltDegReadout.textContent = `📱${mapped.effectiveDeg > 0 ? '+' : ''}${disp}°`;
+    setTiltStatus('');
   } else if (motionPermissionState === 'insecure') {
-    el.tiltDegReadout.textContent = 'HTTPS';
+    setTiltStatus('Tilt needs HTTPS');
   } else if (motionPermissionState === 'denied') {
-    el.tiltDegReadout.textContent = 'DENIED';
+    setTiltStatus('Tilt blocked');
   } else if (motionAttached && performance.now() - motionStartTime > 1500) {
-    el.tiltDegReadout.textContent = 'NO SENSOR';
+    setTiltStatus('No tilt sensor');
   } else {
-    el.tiltDegReadout.textContent = '0.0°';
+    setTiltStatus('');
   }
 
   return {
@@ -540,16 +571,18 @@ function startStage(stageId = state.selectedStage) {
   bestComboRun = 1;
   driftAcc = 0;
 
-  el.hudStageCode.textContent = currentStage.code;
-  el.hudStageName.textContent = currentStage.name;
-  el.hudCoinsRace.textContent = `${state.coins} ✦`;
-  el.btnCamToggle.textContent = state.cameraMode === 'first' ? '1st Cam' : '3rd Cam';
+  el.pauseStage.textContent = `${currentStage.code} · ${currentStage.name}`;
   if (state.activeBuff) {
-    el.hudBuffChip.textContent = `☕ ${state.activeBuff.buffLabel}`;
+    el.hudBuffText.textContent = state.activeBuff.buffLabel;
     el.hudBuffChip.classList.remove('hidden');
   } else {
     el.hudBuffChip.classList.add('hidden');
   }
+  lastLives = -1;
+  lastSurfaceType = null;
+  el.surfaceChip.classList.add('hidden');
+  clearCountdown();
+  paused = false;
   updateOverlays();
 }
 
@@ -652,17 +685,23 @@ function addCombo(points, label, boostGain = 9) {
 
 function toggleCamera() {
   state.cameraMode = state.cameraMode === 'first' ? 'third' : 'first';
-  el.btnCamToggle.textContent = state.cameraMode === 'first' ? '1st Cam' : '3rd Cam';
+  syncSettingsUI();
   saveState(state);
 }
 
 function toggleMute() {
   state.muted = !state.muted;
   audio.setMuted(state.muted);
-  el.btnAudioToggle.textContent = state.muted ? '🔇' : '🔊';
+  syncSettingsUI();
 }
 
 function updateOverlays() {
+  if (mode !== 'playing' && paused) {
+    clearCountdown();
+    paused = false;
+    el.pauseOverlay.classList.remove('active');
+    audio.setPaused(false);
+  }
   el.titleOverlay.classList.toggle('active', mode === 'title');
   el.raceHud.classList.toggle('hidden', mode !== 'playing');
   el.finishOverlay.classList.toggle('active', mode === 'summary');
@@ -693,7 +732,6 @@ function switchLodgeTab(tab) {
 
 function renderLodgeMeta() {
   el.lodgeCoins.textContent = `${state.coins} ✦`;
-  el.hudCoinsRace.textContent = `${state.coins} ✦`;
   el.lodgeWarmthFill.style.width = `${Math.round(state.warmth)}%`;
   el.lodgeWarmthNum.textContent = `${Math.round(state.warmth)}%`;
 }
@@ -763,16 +801,103 @@ function renderUpgrades() {
 el.btnEnableTilt.addEventListener('click', enablePhoneTilt);
 el.btnCalibrate.addEventListener('click', calibrateTilt);
 document.getElementById('btn-open-lodge-title').addEventListener('click', () => openLodge('cocoa'));
-document.getElementById('btn-goto-lodge').addEventListener('click', () => openLodge('cocoa'));
-document.getElementById('btn-goto-stages').addEventListener('click', () => { mode = 'title'; updateOverlays(); });
 document.getElementById('btn-finish-stages').addEventListener('click', () => { mode = 'title'; updateOverlays(); });
 document.getElementById('btn-finish-lodge').addEventListener('click', () => openLodge('cocoa'));
 document.getElementById('btn-finish-retry').addEventListener('click', () => startStage(currentStage.id));
 el.btnFinishNext.addEventListener('click', () => startStage(Math.min(STAGES.length, currentStage.id + 1)));
 document.getElementById('btn-lodge-stages').addEventListener('click', () => { mode = 'title'; updateOverlays(); });
 document.getElementById('btn-lodge-ride').addEventListener('click', () => startStage(currentStage.id));
-el.btnCamToggle.addEventListener('click', toggleCamera);
-el.btnAudioToggle.addEventListener('click', toggleMute);
+
+// --- Pause menu + settings ---
+function syncSettingsUI() {
+  el.segCamFirst.classList.toggle('on', state.cameraMode === 'first');
+  el.segCamThird.classList.toggle('on', state.cameraMode !== 'first');
+  el.tglSound.setAttribute('aria-checked', String(!state.muted));
+  el.tglVibe.setAttribute('aria-checked', String(Boolean(state.vibration)));
+  el.tglInvert.setAttribute('aria-checked', String(Boolean(state.invertTilt)));
+  el.sliderTiltPause.value = String(state.tiltSensitivity);
+  el.chkInvertTilt.checked = state.invertTilt;
+  el.sliderTiltSens.value = String(state.tiltSensitivity);
+}
+
+function clearCountdown() {
+  for (const t of countdownTimers) clearTimeout(t);
+  countdownTimers = [];
+  el.countdown.classList.add('hidden');
+  el.countdown.classList.remove('pop');
+}
+
+function showPauseCard(which) {
+  el.pauseMain.classList.toggle('hidden', which !== 'main');
+  el.pauseSettings.classList.toggle('hidden', which !== 'settings');
+}
+
+function pauseGame() {
+  if (mode !== 'playing') return;
+  clearCountdown();
+  paused = true;
+  brakeHeld = false;
+  hopHeld = false;
+  boostHeld = false;
+  for (const b of [el.pedalBrake, el.btnHopMini, el.btnBoostMini, el.pedalLeft, el.pedalRight]) b.classList.remove('pressed');
+  showPauseCard('main');
+  syncSettingsUI();
+  el.pauseOverlay.classList.add('active');
+  el.pauseOverlay.setAttribute('aria-hidden', 'false');
+  audio.setPaused(true);
+}
+
+function resumeGame() {
+  if (!paused || mode !== 'playing') return;
+  el.pauseOverlay.classList.remove('active');
+  el.pauseOverlay.setAttribute('aria-hidden', 'true');
+  audio.setPaused(false);
+  clearCountdown();
+  // 3-2-1 before the race continues (still paused while counting)
+  let n = 3;
+  const tick = () => {
+    if (n === 0) {
+      el.countdown.classList.add('hidden');
+      el.countdown.classList.remove('pop');
+      paused = false;
+      return;
+    }
+    el.countdown.textContent = String(n);
+    el.countdown.classList.remove('hidden', 'pop');
+    void el.countdown.offsetWidth; // restart the CSS animation
+    el.countdown.classList.add('pop');
+    n -= 1;
+    countdownTimers.push(setTimeout(tick, 800));
+  };
+  tick();
+}
+
+function leavePauseTo(action) {
+  clearCountdown();
+  paused = false;
+  el.pauseOverlay.classList.remove('active');
+  audio.setPaused(false);
+  action();
+}
+
+el.btnPause.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); pauseGame(); });
+document.getElementById('btn-resume').addEventListener('click', resumeGame);
+document.getElementById('btn-restart').addEventListener('click', () => leavePauseTo(() => startStage(currentStage.id)));
+document.getElementById('btn-pause-settings').addEventListener('click', () => showPauseCard('settings'));
+document.getElementById('btn-settings-back').addEventListener('click', () => showPauseCard('main'));
+document.getElementById('btn-pause-stages').addEventListener('click', () => leavePauseTo(() => { mode = 'title'; updateOverlays(); }));
+document.getElementById('btn-pause-lodge').addEventListener('click', () => leavePauseTo(() => openLodge('cocoa')));
+el.segCamFirst.addEventListener('click', () => { if (state.cameraMode !== 'first') toggleCamera(); });
+el.segCamThird.addEventListener('click', () => { if (state.cameraMode === 'first') toggleCamera(); });
+el.tglSound.addEventListener('click', toggleMute);
+el.tglVibe.addEventListener('click', () => { state.vibration = !state.vibration; saveState(state); syncSettingsUI(); buzz(30); });
+el.tglInvert.addEventListener('click', () => { state.invertTilt = !state.invertTilt; saveState(state); syncSettingsUI(); });
+el.sliderTiltPause.addEventListener('input', () => { state.tiltSensitivity = Number(el.sliderTiltPause.value); saveState(state); syncSettingsUI(); });
+
+// Auto-pause whenever the player leaves the game (tab switch, call, notification shade, app switch)
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
+window.addEventListener('pagehide', pauseGame);
+window.addEventListener('blur', pauseGame);
 
 document.getElementById('tab-cocoa').addEventListener('click', () => switchLodgeTab('cocoa'));
 document.getElementById('tab-upgrades').addEventListener('click', () => switchLodgeTab('upgrades'));
@@ -802,12 +927,21 @@ el.sliderTiltSens.value = String(state.tiltSensitivity);
 el.chkInvertTilt.checked = state.invertTilt;
 el.sliderMusic.value = String(state.musicVolume);
 el.sliderSfx.value = String(state.sfxVolume);
-el.sliderTiltSens.addEventListener('input', () => { state.tiltSensitivity = Number(el.sliderTiltSens.value); saveState(state); });
-el.chkInvertTilt.addEventListener('change', () => { state.invertTilt = el.chkInvertTilt.checked; saveState(state); });
+el.sliderTiltSens.addEventListener('input', () => { state.tiltSensitivity = Number(el.sliderTiltSens.value); saveState(state); syncSettingsUI(); });
+el.chkInvertTilt.addEventListener('change', () => { state.invertTilt = el.chkInvertTilt.checked; saveState(state); syncSettingsUI(); });
 el.sliderMusic.addEventListener('input', () => { state.musicVolume = Number(el.sliderMusic.value); audio.setVolumes(state.musicVolume, state.sfxVolume); saveState(state); });
 el.sliderSfx.addEventListener('input', () => { state.sfxVolume = Number(el.sliderSfx.value); audio.setVolumes(state.musicVolume, state.sfxVolume); saveState(state); });
 
+// HUD scale: 1.0 at 390px wide, clamped 0.85 to 1.15 (the HUD uses CSS zoom: var(--u))
+function updateHudScale() {
+  const u = Math.min(1.15, Math.max(0.85, window.innerWidth / 390));
+  document.documentElement.style.setProperty('--u', u.toFixed(3));
+}
+updateHudScale();
+syncSettingsUI();
+
 window.addEventListener('resize', () => {
+  updateHudScale();
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h);
   trailCamera.aspect = w / h;
@@ -841,34 +975,76 @@ function updateCamera(bikeTransform, dt) {
   }
 }
 
+const DIAL_CIRC = 2 * Math.PI * 37; // speed-dial ring
+const BOOST_CIRC = 2 * Math.PI * 25; // boost-button ring
+const MAX_CADENCE_RPM = 138; // matches the cap in bikePhysics
+let lastLives = -1;
+let lastSurfaceType = null;
+let surfaceChipTimer = null;
+let livesKey = '';
+
+function renderLives(lives, maxLives) {
+  const key = `${lives}/${maxLives}`;
+  if (key === livesKey) return;
+  livesKey = key;
+  el.hudLives.innerHTML = Array.from({ length: maxLives }, (_, i) =>
+    `<svg class="ico ${i < lives ? 'full' : 'lost'}"><use href="#i-heart"/></svg>`).join('');
+}
+
 function updateHUD() {
   const gp = getGoalProgress();
   el.hudGoalLabel.textContent = gp.label;
   el.hudGoalVal.textContent = gp.text;
-  el.hudLives.textContent = Array.from({ length: physics.maxLives }, (_, i) => (i < physics.lives ? '♥' : '♡')).join('');
 
-  el.hudTimer.textContent = `${Math.max(0, timeLeft).toFixed(1)}s`;
+  renderLives(physics.lives, physics.maxLives);
+  if (lastLives >= 0 && physics.lives < lastLives) {
+    el.hudLives.classList.remove('hit');
+    void el.hudLives.offsetWidth;
+    el.hudLives.classList.add('hit');
+  }
+  lastLives = physics.lives;
+
+  el.hudTimer.textContent = Math.max(0, timeLeft).toFixed(1);
   el.timerPill.classList.toggle('urgent', timeLeft <= 10);
 
   const stats = getBikeStats(state);
   const bPct = Math.min(100, (physics.boost / stats.boostCapacity) * 100);
-  el.boostFill.style.width = `${bPct}%`;
-  el.boostFill.classList.toggle('max', bPct >= 97);
-  el.boostMaxLabel.classList.toggle('hidden', bPct < 97);
-
-  el.tiltIndicator.style.left = `${50 + physics.steerInput * 42}%`;
+  el.boostRing.style.strokeDashoffset = String(BOOST_CIRC * (1 - bPct / 100));
+  el.btnBoostMini.classList.toggle('max', bPct >= 97);
 
   const pct = Math.min(100, Math.round((physics.s / (currentStage.length - 12)) * 100));
   el.hudProgressPct.textContent = `${pct}%`;
   el.hudProgressFill.style.width = `${pct}%`;
+  el.hudProgressDot.style.left = `${pct}%`;
 
   el.hudSpeed.textContent = String(Math.round(physics.vForward * 3.6));
-  el.hudGear.textContent = String(physics.gear);
-  el.hudRpm.textContent = String(Math.round(physics.cadenceRPM));
-  el.hudSurfaceLabel.textContent = physics.surface.label;
-  el.hudSurfaceDot.style.background = SURFACE_COLORS[physics.surface.type] || '#dcebf7';
-  el.hudStaminaFill.style.width = `${Math.round(physics.stamina)}%`;
-  el.hudWarmthFill.style.width = `${Math.round(physics.warmth)}%`;
+  const cadenceFrac = Math.max(0, Math.min(1, physics.cadenceRPM / MAX_CADENCE_RPM));
+  el.dialRing.style.strokeDashoffset = String(DIAL_CIRC * (1 - cadenceFrac));
+
+  // Surface chip: only appears briefly when the surface changes
+  if (physics.surface.type !== lastSurfaceType) {
+    const first = lastSurfaceType === null;
+    lastSurfaceType = physics.surface.type;
+    el.hudSurfaceLabel.textContent = physics.surface.label;
+    el.hudSurfaceDot.style.background = SURFACE_COLORS[physics.surface.type] || '#dcebf7';
+    if (!first) {
+      el.surfaceChip.classList.remove('hidden', 'fade');
+      void el.surfaceChip.offsetWidth;
+      el.surfaceChip.classList.add('fade');
+      clearTimeout(surfaceChipTimer);
+      surfaceChipTimer = setTimeout(() => el.surfaceChip.classList.add('hidden'), 1800);
+    }
+  }
+
+  el.hudStaminaFill.style.height = `${Math.round(physics.stamina)}%`;
+  el.hudWarmthFill.style.height = `${Math.round(physics.warmth)}%`;
+  el.staminaCol.classList.toggle('low', physics.stamina < 20);
+  el.warmthCol.classList.toggle('low', physics.warmth < 20);
+
+  // The pad that should be tapped next glows (last-tapped side is physics.pedalSide)
+  const nextIsLeft = physics.pedalSide > 0;
+  el.pedalLeft.classList.toggle('next', nextIsLeft);
+  el.pedalRight.classList.toggle('next', !nextIsLeft);
 
   el.brakeVignette.style.boxShadow = `inset 0 0 95px rgba(226, 76, 68, ${(physics.brakeStrength * 0.48).toFixed(3)})`;
   el.tapHint.classList.toggle('hidden', Math.abs(physics.vForward) > 1.8 || physics.crashTimer > 0);
@@ -887,10 +1063,11 @@ function updateHUD() {
 function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, (now - lastTime) / 1000);
+  const sdt = paused ? 0 : dt; // simulation time: frozen while paused
   lastTime = now;
-  clockTime += dt;
+  clockTime += sdt;
 
-  weather.update(dt, false);
+  weather.update(sdt, false);
 
   if (mode === 'lodge') {
     el.lensFlare.style.opacity = '0';
@@ -908,9 +1085,9 @@ function animate(now) {
     return;
   }
 
-  track.updateDynamicProps(dt, clockTime);
+  track.updateDynamicProps(sdt, clockTime);
 
-  if (mode === 'playing') {
+  if (mode === 'playing' && !paused) {
     elapsedStage += dt;
     timeLeft = Math.max(0, timeLeft - dt);
     const stats = getBikeStats(state);
@@ -946,7 +1123,7 @@ function animate(now) {
         audio.playDamage();
         comboMult = 1;
         comboTimer = 0;
-        if (navigator.vibrate) navigator.vibrate([45, 30, 45]);
+        buzz([45, 30, 45]);
       } else if (ev.type === 'hop' || ev.type === 'rampLaunch') {
         audio.playJumpWhoosh();
         if (ev.type === 'rampLaunch') addCombo(90, 'BIG AIR!', 16);
@@ -980,8 +1157,8 @@ function animate(now) {
   el.frostVignette.style.boxShadow = `inset 0 0 ${70 + chillAmt * 85}px rgba(175, 224, 255, ${(chillAmt * 0.55).toFixed(3)})`;
   el.speedLines.style.boxShadow = `inset 0 0 110px rgba(255, 255, 255, ${(physics.boosting ? 0.48 : Math.max(0, (Math.abs(physics.vForward) - 21) / 18) * 0.28).toFixed(3)})`;
 
-  particles.update(dt, clockTime, trailCamera.position, weather.state, bt.pos, physics);
-  try { audio.update(dt, physics, weather.state, 0); } catch {}
+  particles.update(sdt, clockTime, trailCamera.position, weather.state, bt.pos, physics);
+  if (!paused) { try { audio.update(dt, physics, weather.state, 0); } catch {} }
   renderer.render(trailScene, trailCamera);
 }
 
