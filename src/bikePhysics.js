@@ -6,6 +6,10 @@
 
 import * as THREE from 'three';
 
+// --- Tunable pedal numbers ---
+const PEDAL_COOLDOWN_S = 0.09; // minimum time between strokes
+const WEAK_STROKE_POWER = 0.4; // power multiplier when the same pad is tapped twice in a row
+
 const GEAR_RATIOS = [0.46, 0.62, 0.78, 0.94, 1.08, 1.24];
 
 export class BikePhysics {
@@ -81,18 +85,21 @@ export class BikePhysics {
     this._pendingEvents = [];
   }
 
-  // Called on every distinct TAP of PEDAL / W / Up!
-  triggerPedalStroke(stats) {
+  // Called on every distinct TAP of a pedal pad (side = -1 left, +1 right) or W / Up (no side = auto-alternate).
+  // Returns false if ignored, otherwise { weak } where weak = the same side was tapped twice in a row.
+  triggerPedalStroke(stats, side = 0) {
     if (this.finished || this.failed || this.crashTimer > 0.25) return false;
     if (this.strokeCooldown > 0) return false;
 
     const now = performance.now() / 1000;
-    this.strokeCooldown = 0.09; // Ultra-responsive crank rhythm!
-    this.pedalSide *= -1;
+    this.strokeCooldown = PEDAL_COOLDOWN_S; // Ultra-responsive crank rhythm!
+    // pedalSide holds the side that was tapped LAST. Alternating = full power, repeating a side = weak stroke.
+    const weak = side !== 0 && side === this.pedalSide;
+    this.pedalSide = side !== 0 ? side : -this.pedalSide;
     this.pedalPulse = 1.0;
     this.pedalKick = 1.0;
 
-    this.tapTimes.push(now);
+    if (!weak) this.tapTimes.push(now); // only correct L-R alternation builds cadence
     while (this.tapTimes.length > 0 && now - this.tapTimes[0] > 2.2) {
       this.tapTimes.shift();
     }
@@ -104,13 +111,13 @@ export class BikePhysics {
     // BIG, unmistakable acceleration burst so every single tap feels ALIVE!
     const punch = (3.4 + stats.pedalAccel * 0.25) * warmthFactor * staminaFactor;
     const headroom = Math.max(0.28, 1.0 - (this.vForward / (stats.maxSpeed * 1.1)) * 0.68);
-    const dv = punch * (0.78 + gearRatio * 0.45) * headroom;
+    const dv = punch * (0.78 + gearRatio * 0.45) * headroom * (weak ? WEAK_STROKE_POWER : 1);
 
     if (this.grounded) {
       this.vForward = Math.min(stats.maxSpeed + 5, this.vForward + dv);
       this.rearVel += 2.6;
       this.joltPitch = -0.042; // Crisp front-end lunge lift on each pedal stroke!
-      this.boost = Math.min(stats.boostCapacity, this.boost + 3.0 * stats.boostFillMult);
+      this.boost = Math.min(stats.boostCapacity, this.boost + 3.0 * stats.boostFillMult * (weak ? WEAK_STROKE_POWER : 1));
     }
 
     this.stamina = Math.max(0, this.stamina - (this.vForward > 18 ? 3.8 : 2.2));
@@ -122,8 +129,9 @@ export class BikePhysics {
       gear: this.gear,
       cadence: this.cadenceRPM,
       speed: this.vForward,
+      weak,
     });
-    return true;
+    return { weak };
   }
 
   _takeDamage(reason, speedLossFactor = 0.52) {

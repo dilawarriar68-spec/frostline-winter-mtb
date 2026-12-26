@@ -116,6 +116,14 @@ export class FrostlineAudio {
     });
   }
 
+  setPaused(paused) {
+    try {
+      if (!this.ctx) return;
+      if (paused) this.ctx.suspend();
+      else this.ctx.resume();
+    } catch { /* ignore */ }
+  }
+
   setMode(mode) {
     this.mode = mode;
   }
