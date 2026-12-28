@@ -49,6 +49,17 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 
+// --- Graphics quality: 0 low, 1 medium, 2 high. 'auto' starts high and steps down if frames are slow. ---
+const GFX = [
+  { pr: 1.0, shadow: 1024, density: 0, grade: false },
+  { pr: 1.25, shadow: 1024, density: 0.6, grade: true },
+  { pr: 1.5, shadow: 2048, density: 1, grade: true },
+];
+let gfxTier = state.graphics === 'low' ? 0 : state.graphics === 'high' ? 2 : 2;
+let gfxSlowMs = 0;
+let gfxFrames = 0;
+let applyGraphics = () => {};
+
 const trailScene = new THREE.Scene();
 trailScene.fog = new THREE.FogExp2(0xd9e0ea, 0.004);
 
@@ -119,6 +130,19 @@ sunLight.shadow.bias = -0.0005;
 trailScene.add(sunLight);
 trailScene.add(sunLight.target);
 
+applyGraphics = () => {
+  const g = GFX[gfxTier];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, g.pr));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  if (sunLight.shadow.mapSize.x !== g.shadow) {
+    sunLight.shadow.mapSize.set(g.shadow, g.shadow);
+    if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+  }
+  if (particles) particles.sprayDensity = g.density;
+  const grade = document.getElementById('color-grade');
+  if (grade) grade.style.display = g.grade ? 'block' : 'none';
+};
+
 // Game systems
 const weather = new WeatherSystem();
 const physics = new BikePhysics();
@@ -126,6 +150,7 @@ const bikeVisuals = new BikeVisuals(trailScene);
 bikeVisuals.attachFirstPersonToCamera(trailCamera);
 const particles = new WinterParticles(trailScene);
 const lodge = new CozyLodgeScene();
+applyGraphics();
 
 let currentStage = getStageById(state.selectedStage);
 let track = new WinterTrack(trailScene, currentStage);
@@ -384,6 +409,10 @@ const el = {
   pauseSettings: document.getElementById('pause-settings'),
   pauseStage: document.getElementById('pause-stage'),
   countdown: document.getElementById('countdown'),
+  motionStreaks: document.getElementById('motion-streaks'),
+  segGfxAuto: document.getElementById('seg-gfx-auto'),
+  segGfxHigh: document.getElementById('seg-gfx-high'),
+  segGfxLow: document.getElementById('seg-gfx-low'),
   segCamFirst: document.getElementById('seg-cam-first'),
   segCamThird: document.getElementById('seg-cam-third'),
   tglSound: document.getElementById('tgl-sound'),
@@ -810,6 +839,9 @@ document.getElementById('btn-lodge-ride').addEventListener('click', () => startS
 
 // --- Pause menu + settings ---
 function syncSettingsUI() {
+  el.segGfxAuto.classList.toggle('on', state.graphics === 'auto');
+  el.segGfxHigh.classList.toggle('on', state.graphics === 'high');
+  el.segGfxLow.classList.toggle('on', state.graphics === 'low');
   el.segCamFirst.classList.toggle('on', state.cameraMode === 'first');
   el.segCamThird.classList.toggle('on', state.cameraMode !== 'first');
   el.tglSound.setAttribute('aria-checked', String(!state.muted));
@@ -887,6 +919,17 @@ document.getElementById('btn-pause-settings').addEventListener('click', () => sh
 document.getElementById('btn-settings-back').addEventListener('click', () => showPauseCard('main'));
 document.getElementById('btn-pause-stages').addEventListener('click', () => leavePauseTo(() => { mode = 'title'; updateOverlays(); }));
 document.getElementById('btn-pause-lodge').addEventListener('click', () => leavePauseTo(() => openLodge('cocoa')));
+function setGraphics(mode) {
+  state.graphics = mode;
+  gfxTier = mode === 'low' ? 0 : 2;
+  gfxSlowMs = 0; gfxFrames = 0;
+  saveState(state);
+  applyGraphics();
+  syncSettingsUI();
+}
+el.segGfxAuto.addEventListener('click', () => setGraphics('auto'));
+el.segGfxHigh.addEventListener('click', () => setGraphics('high'));
+el.segGfxLow.addEventListener('click', () => setGraphics('low'));
 el.segCamFirst.addEventListener('click', () => { if (state.cameraMode !== 'first') toggleCamera(); });
 el.segCamThird.addEventListener('click', () => { if (state.cameraMode === 'first') toggleCamera(); });
 el.tglSound.addEventListener('click', toggleMute);
@@ -1157,6 +1200,15 @@ function animate(now) {
   el.frostVignette.style.boxShadow = `inset 0 0 ${70 + chillAmt * 85}px rgba(175, 224, 255, ${(chillAmt * 0.55).toFixed(3)})`;
   el.speedLines.style.boxShadow = `inset 0 0 110px rgba(255, 255, 255, ${(physics.boosting ? 0.48 : Math.max(0, (Math.abs(physics.vForward) - 21) / 18) * 0.28).toFixed(3)})`;
 
+  const spdN = THREE.MathUtils.clamp((Math.abs(physics.vForward) - 14) / 16, 0, 1);
+  el.motionStreaks.style.opacity = String(((physics.boosting ? 0.5 : 0) + spdN * 0.32).toFixed(3));
+  if (mode === 'playing' && !paused && state.graphics === 'auto' && gfxTier > 0 && dt < 0.25) {
+    gfxSlowMs += dt * 1000;
+    if (++gfxFrames >= 120) {
+      if (gfxSlowMs / gfxFrames > 26) { gfxTier--; applyGraphics(); }
+      gfxSlowMs = 0; gfxFrames = 0;
+    }
+  }
   particles.update(sdt, clockTime, trailCamera.position, weather.state, bt.pos, physics);
   if (!paused) { try { audio.update(dt, physics, weather.state, 0); } catch {} }
   renderer.render(trailScene, trailCamera);
