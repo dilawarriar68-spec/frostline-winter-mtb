@@ -123,6 +123,7 @@ export function createInitialState() {
     cameraMode: 'first',
     muted: false,
     vibration: true,
+    graphics: 'auto',
     musicVolume: 0.45,
     sfxVolume: 0.82,
     tiltSensitivity: 1.0,
@@ -170,6 +171,7 @@ export function saveState(state) {
       tiltSensitivity: state.tiltSensitivity,
       invertTilt: state.invertTilt,
       vibration: state.vibration,
+      graphics: state.graphics,
       upgrades: state.upgrades,
     }));
   } catch {

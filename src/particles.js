@@ -6,6 +6,7 @@ import { createSoftGlowTexture } from './textures.js';
 export class WinterParticles {
   constructor(scene) {
     this.scene = scene;
+    this.sprayDensity = 1;
     this._buildSnow();
     this._buildSprayPool();
   }
@@ -40,7 +41,7 @@ export class WinterParticles {
   }
 
   _buildSprayPool() {
-    this.sprayCount = 220;
+    this.sprayCount = 420;
     this.sprayPositions = new Float32Array(this.sprayCount * 3);
     this.sprayColors = new Float32Array(this.sprayCount * 3);
     this.sprayVel = Array.from({ length: this.sprayCount }, () => new THREE.Vector3());
@@ -146,6 +147,16 @@ export class WinterParticles {
                 ? 0xd6dee6
                 : 0xf2f7fc;
         this.emitBurst(bikePos, physics.skidIntensity > 0.5 ? 3 : 1, colHex, 0.9, 3.2, 0.48, 1.4);
+      }
+    }
+
+    // Powder kicked up behind the rear wheel, scaled by speed (skipped on low graphics)
+    if (this.sprayDensity > 0 && physics.grounded && physics.vForward > 9 && physics.surface.type !== 'asphalt') {
+      this._powderAcc = (this._powderAcc || 0) + dt * (physics.vForward - 6) * 2.4 * this.sprayDensity;
+      const n = Math.min(6, Math.floor(this._powderAcc));
+      if (n > 0) {
+        this._powderAcc -= n;
+        this.emitBurst(bikePos, n, physics.surface.type === 'ice' ? 0xcdeeff : 0xf6faff, 0.4, 1.6, 0.7, 1.1);
       }
     }
 
