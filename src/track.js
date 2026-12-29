@@ -18,6 +18,10 @@ import {
   createBarrierTexture,
   createSoftGlowTexture,
   createSunbeamTexture,
+  createMudTrailTextures,
+  createJungleFloorTextures,
+  createJungleLeafTexture,
+  createFernTexture,
 } from './textures.js';
 
 const SEGMENTS_PER_STAGE = 220;
@@ -63,6 +67,9 @@ export class WinterTrack {
     this.rollingBoulders = []; // { s, lat, baseLat, amp, speed, phase, radius, mesh, dodged }
     this.lanternGlows = [];
     this.sunbeams = [];
+    this.isJungle = stage.theme === 'jungle';
+    this.fireflies = null;
+    this.mist = [];
 
     this._buildSamples();
     this._buildRibbonAndTerrain();
@@ -206,7 +213,7 @@ export class WinterTrack {
       }
     }
     if (Math.abs(lat) > this.width * 0.5 + 0.05) {
-      return { type: 'powder', grip: 0.72, drag: 1.28, label: 'Soft Snow' };
+      return { type: 'powder', grip: 0.72, drag: 1.28, label: this.isJungle ? 'Jungle Floor' : 'Soft Snow' };
     }
     for (const p of this.icePatches) {
       if (s >= p.sStart && s <= p.sEnd && Math.abs(lat - p.lat) <= p.halfW) {
@@ -216,6 +223,7 @@ export class WinterTrack {
     const base = this.stage.palette.roadBase;
     if (base === 'asphalt-park') return { type: 'asphalt', grip: 1.2, drag: 0.78, label: 'Park Tarmac' };
     if (base === 'canyon') return { type: 'gravel', grip: 0.96, drag: 1.0, label: 'Canyon Scree' };
+    if (base === 'mud') return { type: 'mud', grip: 0.9 - weatherIceBoost * 0.1, drag: 1.02, label: 'Wet Clay' };
     if (base === 'ice-mix') return { type: 'ice', grip: 0.58, drag: 0.82, label: 'Glazed Trail' };
     return { type: 'snow', grip: 0.94 - weatherIceBoost * 0.12, drag: 0.98, label: 'Packed Snow' };
   }
@@ -227,14 +235,16 @@ export class WinterTrack {
         ? createCanyonTrailTextures()
         : pal.roadBase === 'asphalt-park'
           ? createAsphaltTrailTextures()
-          : createSnowTrailTextures();
-    const gndTex = createGroundSnowTextures();
+          : pal.roadBase === 'mud'
+            ? createMudTrailTextures()
+            : createSnowTrailTextures();
+    const gndTex = this.isJungle ? createJungleFloorTextures() : createGroundSnowTextures();
 
     const roadMat = new THREE.MeshStandardMaterial({
       map: roadTex.map,
       bumpMap: roadTex.bumpMap,
       bumpScale: 0.09,
-      roughness: pal.roadBase === 'ice-mix' ? 0.34 : pal.roadBase === 'asphalt-park' ? 0.52 : 0.84,
+      roughness: pal.roadBase === 'ice-mix' ? 0.34 : pal.roadBase === 'asphalt-park' ? 0.52 : pal.roadBase === 'mud' ? 0.5 : 0.84,
       metalness: pal.roadBase === 'ice-mix' ? 0.25 : 0.06,
       color: pal.roadBase === 'ice-mix' ? 0xc2d8eb : 0xffffff,
     });
@@ -575,6 +585,7 @@ export class WinterTrack {
   }
 
   _buildRealisticForestAndMountainRange() {
+    if (this.isJungle) { this._buildJungle(); return; }
     const rng = seededRand(9011 + this.stage.id * 41);
     const barkTex = createBarkTexture();
     const boughTex = createPineBoughTexture();
@@ -670,6 +681,218 @@ export class WinterTrack {
     }
   }
 
+  // ---------- Jungle stage: dense canopy, ferns, puddles, fireflies, lanterns, mist ----------
+  _buildJungle() {
+    const rng = seededRand(4407);
+    const barkTex = createBarkTexture();
+    const leafTex = createJungleLeafTexture();
+    const fernTex = createFernTexture();
+    const halfW = this.width * 0.5;
+    const dummy = new THREE.Object3D();
+
+    // Tall trunks
+    const trunkMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x8a7860, roughness: 0.95 });
+    const leafMat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 });
+    const trees = [];
+    for (let s = 6; s < this.length + 30; s += 6.5) {
+      for (const side of [-1, 1]) {
+        const lat = side * (halfW + 2.6 + rng() * 26);
+        const pos = this.toWorld(s + (rng() - 0.5) * 5, lat, 0);
+        const off = Math.max(0, Math.abs(lat) - halfW);
+        pos.y += Math.pow(off * 0.12, 1.3) * 1.4 - 0.4;
+        trees.push({ pos, h: 9 + rng() * 7, r: 0.3 + rng() * 0.28, rot: rng() * Math.PI * 2 });
+      }
+    }
+    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.7, 1.0, 1, 7), trunkMat, trees.length);
+    const crownGeo = new THREE.PlaneGeometry(11, 8);
+    const crownA = new THREE.InstancedMesh(crownGeo, leafMat, trees.length);
+    const crownB = new THREE.InstancedMesh(crownGeo, leafMat, trees.length);
+    const lowGeo = new THREE.PlaneGeometry(6.5, 5);
+    const lowA = new THREE.InstancedMesh(lowGeo, leafMat, trees.length);
+    const lowB = new THREE.InstancedMesh(lowGeo, leafMat, trees.length);
+    trees.forEach((t, i) => {
+      dummy.rotation.set(0, t.rot, 0);
+      dummy.scale.set(t.r, t.h, t.r);
+      dummy.position.set(t.pos.x, t.pos.y + t.h * 0.5, t.pos.z);
+      dummy.updateMatrix();
+      trunks.setMatrixAt(i, dummy.matrix);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(t.pos.x, t.pos.y + t.h + 1.2, t.pos.z);
+      dummy.rotation.set(-0.35, t.rot, 0);
+      dummy.updateMatrix();
+      crownA.setMatrixAt(i, dummy.matrix);
+      dummy.rotation.set(-0.35, t.rot + Math.PI / 2, 0);
+      dummy.updateMatrix();
+      crownB.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(t.pos.x, t.pos.y + t.h * 0.55, t.pos.z);
+      dummy.rotation.set(-0.5, t.rot + 0.7, 0);
+      dummy.updateMatrix();
+      lowA.setMatrixAt(i, dummy.matrix);
+      dummy.rotation.set(-0.5, t.rot + 0.7 + Math.PI / 2, 0);
+      dummy.updateMatrix();
+      lowB.setMatrixAt(i, dummy.matrix);
+    });
+    trunks.castShadow = true;
+    for (const im of [trunks, crownA, crownB, lowA, lowB]) {
+      im.instanceMatrix.needsUpdate = true;
+      im.frustumCulled = false;
+      this.group.add(im);
+    }
+
+    // Ferns and bushes hugging the trail
+    const fernMat = new THREE.MeshStandardMaterial({ map: fernTex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.9 });
+    const ferns = [];
+    for (let s = 4; s < this.length + 10; s += 2.3) {
+      for (const side of [-1, 1]) {
+        if (rng() < 0.18) continue;
+        const lat = side * (halfW + 0.5 + rng() * 7);
+        const p = this.toWorld(s + rng() * 2, lat, 0);
+        ferns.push({ p, sc: 0.9 + rng() * 1.5, rot: rng() * Math.PI });
+      }
+    }
+    const fernGeo = new THREE.PlaneGeometry(2.6, 2.6);
+    const fernA = new THREE.InstancedMesh(fernGeo, fernMat, ferns.length);
+    const fernB = new THREE.InstancedMesh(fernGeo, fernMat, ferns.length);
+    ferns.forEach((f, i) => {
+      dummy.scale.set(f.sc, f.sc, f.sc);
+      dummy.position.set(f.p.x, f.p.y + 1.15 * f.sc - 0.1, f.p.z);
+      dummy.rotation.set(0, f.rot, 0);
+      dummy.updateMatrix();
+      fernA.setMatrixAt(i, dummy.matrix);
+      dummy.rotation.set(0, f.rot + Math.PI / 2, 0);
+      dummy.updateMatrix();
+      fernB.setMatrixAt(i, dummy.matrix);
+    });
+    for (const im of [fernA, fernB]) {
+      im.instanceMatrix.needsUpdate = true;
+      im.frustumCulled = false;
+      this.group.add(im);
+    }
+
+    // Hanging vines
+    const vineMat = new THREE.MeshStandardMaterial({ color: 0x2f5a26, roughness: 0.9 });
+    const vineCount = 110;
+    const vines = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.035, 0.05, 1, 5), vineMat, vineCount);
+    for (let i = 0; i < vineCount; i++) {
+      const s = 12 + rng() * (this.length - 20);
+      const side = rng() < 0.5 ? -1 : 1;
+      const p = this.toWorld(s, side * (halfW + 0.8 + rng() * 5), 0);
+      const h = 3.5 + rng() * 4.5;
+      dummy.scale.set(1, h, 1);
+      dummy.position.set(p.x, p.y + 8.5 - h * 0.5, p.z);
+      dummy.rotation.set((rng() - 0.5) * 0.12, 0, (rng() - 0.5) * 0.12);
+      dummy.updateMatrix();
+      vines.setMatrixAt(i, dummy.matrix);
+    }
+    vines.instanceMatrix.needsUpdate = true;
+    vines.frustumCulled = false;
+    this.group.add(vines);
+
+    // Misty green hills far away
+    const hillMat = new THREE.MeshStandardMaterial({ color: this.stage.palette.cliffRock, roughness: 1 });
+    const hillGeo = roughenGeometry(new THREE.ConeGeometry(120, 120, 12, 4), 12, 33);
+    const endPt = this.sampleAt(this.length);
+    for (let i = 0; i < 9; i++) {
+      const ang = ((i / 8) - 0.5) * Math.PI * 1.0;
+      const m = new THREE.Mesh(hillGeo, hillMat);
+      m.position.set(endPt.x + Math.sin(ang) * 340, endPt.y + 10 + rng() * 25, endPt.z - Math.cos(ang) * 340 + 150);
+      m.scale.set(1.2 + rng() * 0.6, 0.7 + rng() * 0.5, 1.0 + rng() * 0.4);
+      this.group.add(m);
+    }
+
+    // Puddles: glossy near-mirror ellipses that reflect the sky (env map) as a cheap stand-in for planar reflection
+    const puddleMat = new THREE.MeshStandardMaterial({
+      color: 0x30443c,
+      roughness: 0.03,
+      metalness: 0.0,
+      envMapIntensity: 1.8,
+      transparent: true,
+      opacity: 0.88,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const puddleGeo = new THREE.CircleGeometry(1, 20);
+    puddleGeo.rotateX(-Math.PI / 2);
+    for (let s = 30; s < this.length - 30; s += 22 + rng() * 14) {
+      const lat = (rng() - 0.5) * halfW * 1.2;
+      const pt = this.sampleAt(s);
+      const p = this.toWorld(s, lat, 0.07);
+      const m = new THREE.Mesh(puddleGeo, puddleMat);
+      m.position.copy(p);
+      m.rotation.order = 'YXZ';
+      m.rotation.y = Math.atan2(-pt.tx, -pt.tz);
+      m.rotation.x = Math.atan(pt.slope);
+      m.scale.set(1.2 + rng() * 1.4, 1, 1.8 + rng() * 2.4);
+      this.group.add(m);
+    }
+
+    // Glowing lanterns on posts (the emissive "bloom" look): additive sprites, no post-processing needed
+    const glowTex = createSoftGlowTexture('rgba(255,236,170,1)', 'rgba(255,170,70,0.4)');
+    const postGeo = new THREE.CylinderGeometry(0.05, 0.07, 2.2, 6);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.9 });
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xffe2a0 });
+    for (let s = 36; s < this.length - 20; s += 48) {
+      const side = (Math.floor(s / 48) % 2) * 2 - 1;
+      const p = this.toWorld(s, side * (halfW + 0.35), 0);
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(p.x, p.y + 1.1, p.z);
+      this.group.add(post);
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), lampMat);
+      lamp.position.set(p.x, p.y + 2.3, p.z);
+      this.group.add(lamp);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+      glow.position.copy(lamp.position);
+      glow.scale.set(3, 3, 1);
+      this.group.add(glow);
+      this.lanternGlows.push(glow);
+    }
+
+    // Fireflies
+    const ffCount = 150;
+    const ffPos = new Float32Array(ffCount * 3);
+    this._ffBase = new Float32Array(ffCount * 3);
+    this._ffPhase = new Float32Array(ffCount);
+    for (let i = 0; i < ffCount; i++) {
+      const s = 8 + rng() * (this.length - 10);
+      const side = rng() < 0.5 ? -1 : 1;
+      const p = this.toWorld(s, side * (halfW * 0.2 + rng() * (halfW + 5)), 0);
+      this._ffBase[i * 3] = p.x;
+      this._ffBase[i * 3 + 1] = p.y + 0.6 + rng() * 3.2;
+      this._ffBase[i * 3 + 2] = p.z;
+      this._ffPhase[i] = rng() * 6.28;
+      ffPos.set(this._ffBase.subarray(i * 3, i * 3 + 3), i * 3);
+    }
+    const ffGeo = new THREE.BufferGeometry();
+    ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3));
+    this.fireflies = new THREE.Points(
+      ffGeo,
+      new THREE.PointsMaterial({
+        map: createSoftGlowTexture('rgba(220,255,150,1)', 'rgba(150,230,80,0.4)'),
+        size: 0.34,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    this.fireflies.frustumCulled = false;
+    this.group.add(this.fireflies);
+
+    // Low drifting mist banks (volumetric fog stand-in)
+    const mistTex = createSoftGlowTexture('rgba(235,245,238,0.55)', 'rgba(200,222,208,0.22)');
+    for (let s = 10; s < this.length; s += 26) {
+      const p = this.toWorld(s, (rng() - 0.5) * 12, 1.3 + rng() * 1.6);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mistTex, transparent: true, opacity: 0.2 + rng() * 0.12, depthWrite: false, fog: true }));
+      sp.position.copy(p);
+      sp.scale.set(22 + rng() * 14, 8 + rng() * 4, 1);
+      sp.userData.baseX = p.x;
+      sp.userData.phase = rng() * 6.28;
+      this.group.add(sp);
+      this.mist.push(sp);
+    }
+  }
+
   _buildSunbeams() {
     const beamTex = createSunbeamTexture();
     const beamMat = new THREE.MeshBasicMaterial({
@@ -682,8 +905,8 @@ export class WinterTrack {
       side: THREE.DoubleSide,
     });
     const beamGeo = new THREE.PlaneGeometry(16, 56);
-    for (let s = 110; s < this.length - 100; s += 210) {
-      const p = this.toWorld(s, 11, 16);
+    for (let s = 110; s < this.length - 100; s += this.isJungle ? 64 : 210) {
+      const p = this.toWorld(s, this.isJungle ? (s % 128 < 64 ? -9 : 10) : 11, 16);
       const b = new THREE.Mesh(beamGeo, beamMat);
       b.position.copy(p);
       b.rotation.set(0.18, -0.35, 0.52);
@@ -700,7 +923,7 @@ export class WinterTrack {
     const body = new THREE.Mesh(new THREE.BoxGeometry(11, 5.4, 8.5), new THREE.MeshStandardMaterial({ color: 0x52311c, roughness: 0.88 }));
     body.position.y = 2.7;
     lodge.add(body);
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(8.8, 4.4, 4), new THREE.MeshStandardMaterial({ color: 0xe6eff7, roughness: 0.9 }));
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(8.8, 4.4, 4), new THREE.MeshStandardMaterial({ color: this.isJungle ? 0x4a6a3a : 0xe6eff7, roughness: 0.9 }));
     roof.rotation.y = Math.PI / 4;
     roof.position.y = 7.5;
     lodge.add(roof);
@@ -747,6 +970,18 @@ export class WinterTrack {
       const s = 1.0 + Math.sin(time * 4 + i) * 0.04;
       this.gates[i].mesh.scale.set(s, s, s);
     }
+    if (this.fireflies) {
+      const pa = this.fireflies.geometry.attributes.position;
+      for (let i = 0; i < this._ffPhase.length; i++) {
+        const ph = this._ffPhase[i];
+        pa.array[i * 3] = this._ffBase[i * 3] + Math.sin(time * 0.6 + ph) * 0.9;
+        pa.array[i * 3 + 1] = this._ffBase[i * 3 + 1] + Math.sin(time * 0.9 + ph * 1.7) * 0.5;
+        pa.array[i * 3 + 2] = this._ffBase[i * 3 + 2] + Math.cos(time * 0.5 + ph) * 0.9;
+      }
+      pa.needsUpdate = true;
+      this.fireflies.material.opacity = 0.65 + Math.sin(time * 2.2) * 0.25;
+    }
+    for (const m of this.mist) m.position.x = m.userData.baseX + Math.sin(time * 0.12 + m.userData.phase) * 3;
     // Pulse glowing lanterns / braziers
     for (let i = 0; i < this.lanternGlows.length; i++) {
       const s = 3.0 + Math.sin(time * 5 + i) * 0.35;

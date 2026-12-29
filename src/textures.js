@@ -627,3 +627,128 @@ export function createScarfTexture() {
   return configureRepeat(new THREE.CanvasTexture(c), 1, 1, true);
 }
 
+
+// ---------- Jungle stage textures (all procedural, no external files) ----------
+
+export function createMudTrailTextures() {
+  return paintTrackTexture(
+    [
+      [0.0, '#4a3322'],
+      [0.14, '#5b3f2b'],
+      [0.26, '#352417'],
+      [0.5, '#4d3624'],
+      [0.74, '#352417'],
+      [0.86, '#5b3f2b'],
+      [1.0, '#4a3322'],
+    ],
+    '30, 20, 12',
+    '20, 14, 9',
+    0.2,
+    5101
+  );
+}
+
+export function createJungleFloorTextures() {
+  const size = 512;
+  const colC = makeCanvas(size, size);
+  const bumpC = makeCanvas(size, size);
+  const cc = colC.getContext('2d');
+  const bc = bumpC.getContext('2d');
+  const rng = seededRand(6203);
+  cc.fillStyle = '#2f4a22';
+  cc.fillRect(0, 0, size, size);
+  bc.fillStyle = '#808080';
+  bc.fillRect(0, 0, size, size);
+  const greens = ['#3d5f2a', '#274019', '#4f7a34', '#5a4630', '#34502a'];
+  for (let i = 0; i < 1400; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    cc.fillStyle = greens[Math.floor(rng() * greens.length)];
+    cc.globalAlpha = 0.25 + rng() * 0.4;
+    cc.beginPath();
+    cc.ellipse(x, y, 3 + rng() * 9, 2 + rng() * 5, rng() * Math.PI, 0, Math.PI * 2);
+    cc.fill();
+    bc.fillStyle = rng() < 0.5 ? 'rgba(170,170,170,0.2)' : 'rgba(90,90,90,0.2)';
+    bc.beginPath();
+    bc.ellipse(x, y, 3 + rng() * 8, 2 + rng() * 4, rng() * Math.PI, 0, Math.PI * 2);
+    bc.fill();
+  }
+  cc.globalAlpha = 1;
+  for (let i = 0; i < 2600; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    cc.strokeStyle = rng() < 0.6 ? 'rgba(96,150,60,0.55)' : 'rgba(30,52,22,0.6)';
+    cc.lineWidth = 1;
+    cc.beginPath();
+    cc.moveTo(x, y);
+    cc.lineTo(x + (rng() - 0.5) * 6, y - 4 - rng() * 9);
+    cc.stroke();
+  }
+  return {
+    map: configureRepeat(new THREE.CanvasTexture(colC), 14, 14, true),
+    bumpMap: configureRepeat(new THREE.CanvasTexture(bumpC), 14, 14, false),
+  };
+}
+
+// Dense broadleaf canopy cluster with alpha cut-out edge
+export function createJungleLeafTexture() {
+  const c = makeCanvas(256, 256);
+  const ctx = c.getContext('2d');
+  const rng = seededRand(7717);
+  const greens = ['#1f4d1c', '#2c6a24', '#3a8530', '#4c9a3a', '#16391a', '#5aa83e'];
+  for (let i = 0; i < 260; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = Math.sqrt(rng()) * 104;
+    const x = 128 + Math.cos(a) * r;
+    const y = 128 + Math.sin(a) * r * 0.82;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rng() * Math.PI * 2);
+    ctx.fillStyle = greens[Math.floor(rng() * greens.length)];
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 7 + rng() * 11, 3.5 + rng() * 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// Fern fronds radiating from the bottom centre
+export function createFernTexture() {
+  const c = makeCanvas(256, 256);
+  const ctx = c.getContext('2d');
+  const rng = seededRand(8123);
+  for (let f = 0; f < 9; f++) {
+    const ang = -Math.PI / 2 + (f - 4) * 0.34 + (rng() - 0.5) * 0.12;
+    const len = 150 + rng() * 80;
+    const hue = ['#2f7a2a', '#3f9234', '#287024', '#4aa23a'][f % 4];
+    ctx.strokeStyle = hue;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(128, 250);
+    const ex = 128 + Math.cos(ang) * len;
+    const ey = 250 + Math.sin(ang) * len;
+    ctx.quadraticCurveTo(128 + Math.cos(ang) * len * 0.4, 250 + Math.sin(ang) * len * 0.7 - 20, ex, ey + 14);
+    ctx.stroke();
+    for (let k = 1; k < 16; k++) {
+      const t = k / 16;
+      const px = 128 + (ex - 128) * t;
+      const py = 250 + (ey + 14 - 250) * t - Math.sin(t * Math.PI) * 18;
+      const w = (1 - t) * 34 + 5;
+      ctx.fillStyle = hue;
+      ctx.beginPath();
+      ctx.ellipse(px, py, w, 3.2, ang + 1.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(px, py, w, 3.2, ang - 1.0 + Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}

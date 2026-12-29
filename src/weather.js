@@ -97,6 +97,30 @@ export const WEATHER_PRESETS = {
   },
 };
 
+WEATHER_PRESETS.jungle = {
+  id: 'jungle',
+  label: 'Jungle Rain',
+  icon: '☂',
+  skyTop: 0x1f3a33,
+  skyHorizon: 0xcfe0c0,
+  fogColor: 0x8aa896,
+  fogDensity: 0.011,
+  sunColor: 0xffe9b0,
+  sunIntensity: 2.0,
+  hemiSky: 0x9fd0a8,
+  hemiGround: 0x2b3a24,
+  hemiIntensity: 1.0,
+  windSpeed: 1.2,
+  snowRate: 0.0,
+  sleetFactor: 0.0,
+  gripFactor: 0.94,
+  dragFactor: 1.0,
+  chillRate: 0.2,
+  iceBoost: 0.0,
+  sunElev: 0.5,
+  lensGlow: 0.9,
+};
+
 export const WEATHER_ORDER = ['sun', 'snow', 'blizzard', 'sleet'];
 
 export class WeatherSystem {

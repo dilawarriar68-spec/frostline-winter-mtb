@@ -9,6 +9,34 @@ export class WinterParticles {
     this.sprayDensity = 1;
     this._buildSnow();
     this._buildSprayPool();
+    this._buildRain();
+    this.rainOn = false;
+  }
+
+  _buildRain() {
+    this.rainCount = 700;
+    this.rainPos = new Float32Array(this.rainCount * 6);
+    this.rainBase = new Float32Array(this.rainCount * 3);
+    for (let i = 0; i < this.rainCount; i++) {
+      this.rainBase[i * 3] = (Math.random() - 0.5) * 40;
+      this.rainBase[i * 3 + 1] = Math.random() * 22 - 4;
+      this.rainBase[i * 3 + 2] = (Math.random() - 0.5) * 40;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.rainPos, 3));
+    this.rainLines = new THREE.LineSegments(
+      geo,
+      new THREE.LineBasicMaterial({ color: 0xd6e6ee, transparent: true, opacity: 0.32, depthWrite: false })
+    );
+    this.rainLines.frustumCulled = false;
+    this.rainLines.visible = false;
+    this.scene.add(this.rainLines);
+  }
+
+  setRain(on) {
+    this.rainOn = on;
+    this.rainLines.visible = on;
+    this.snowPoints.visible = !on;
   }
 
   _buildSnow() {
@@ -105,6 +133,31 @@ export class WinterParticles {
   }
 
   update(dt, time, cameraPos, weatherState, bikePos, physics) {
+    if (this.rainOn) {
+      const n = Math.max(200, Math.floor(this.rainCount * Math.max(0.35, this.sprayDensity)));
+      this.rainLines.geometry.setDrawRange(0, n * 2);
+      for (let i = 0; i < n; i++) {
+        let y = this.rainBase[i * 3 + 1] - 30 * dt;
+        if (y < cameraPos.y - 6) y += 26;
+        this.rainBase[i * 3 + 1] = y;
+        let x = this.rainBase[i * 3];
+        let z = this.rainBase[i * 3 + 2];
+        while (x < cameraPos.x - 20) x += 40;
+        while (x > cameraPos.x + 20) x -= 40;
+        while (z < cameraPos.z - 20) z += 40;
+        while (z > cameraPos.z + 20) z -= 40;
+        this.rainBase[i * 3] = x;
+        this.rainBase[i * 3 + 2] = z;
+        const o = i * 6;
+        this.rainPos[o] = x;
+        this.rainPos[o + 1] = y;
+        this.rainPos[o + 2] = z;
+        this.rainPos[o + 3] = x + 0.04;
+        this.rainPos[o + 4] = y + 0.75;
+        this.rainPos[o + 5] = z;
+      }
+      this.rainLines.geometry.attributes.position.needsUpdate = true;
+    }
     // Snow/sleet field follows camera smoothly in world space
     const fallSpeed = 3.2 + weatherState.sleetFactor * 7.8 + weatherState.snowRate * 2.6;
     const activeCount = Math.floor(this.snowCount * THREE.MathUtils.clamp(weatherState.snowRate + 0.08, 0.12, 1.0));
@@ -141,7 +194,9 @@ export class WinterParticles {
         const colHex =
           physics.surface.type === 'ice'
             ? 0xaee6ff
-            : physics.surface.type === 'gravel'
+            : physics.surface.type === 'mud'
+              ? 0x6b4f38
+              : physics.surface.type === 'gravel'
               ? 0xb5a898
               : physics.surface.type === 'asphalt'
                 ? 0xd6dee6
@@ -156,7 +211,7 @@ export class WinterParticles {
       const n = Math.min(6, Math.floor(this._powderAcc));
       if (n > 0) {
         this._powderAcc -= n;
-        this.emitBurst(bikePos, n, physics.surface.type === 'ice' ? 0xcdeeff : 0xf6faff, 0.4, 1.6, 0.7, 1.1);
+        this.emitBurst(bikePos, n, physics.surface.type === 'ice' ? 0xcdeeff : physics.surface.type === 'mud' ? 0x7a5b40 : 0xf6faff, 0.4, 1.6, 0.7, 1.1);
       }
     }
 
