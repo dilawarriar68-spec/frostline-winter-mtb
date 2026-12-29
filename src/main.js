@@ -33,6 +33,7 @@ const SURFACE_COLORS = {
   slush: '#7fa8bd',
   asphalt: '#596370',
   wood: '#d98a4a',
+  mud: '#8a6a4a',
 };
 
 const state = createInitialState();
@@ -571,7 +572,9 @@ function applyStagePalette(stage) {
   trailScene.fog.density = pal.fogDensity;
   weather.setWeather(stage.weather);
   sunDisk.material.color.setHex(pal.sunColor);
-  sunDisk.visible = stage.weather !== 'blizzard';
+  sunDisk.visible = stage.weather !== 'blizzard' && stage.theme !== 'jungle';
+  document.body.classList.toggle('theme-jungle', stage.theme === 'jungle');
+  particles.setRain(stage.theme === 'jungle');
 }
 
 function loadStageWorld(stageId) {
